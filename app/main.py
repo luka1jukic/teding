@@ -1,4 +1,5 @@
-from typing import List, Optional
+from contextlib import asynccontextmanager
+from typing import Dict, List, Optional
 
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
@@ -30,7 +31,13 @@ from .models import (
     WorkOrderUpdate,
 )
 
-app = FastAPI(title="Teding Order Management Prototype")
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    init_db()
+    yield
+
+
+app = FastAPI(title="Teding Order Management Prototype", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -40,18 +47,12 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-
-@app.on_event("startup")
-def on_startup() -> None:
-    init_db()
-
-
 # Client endpoints
 @app.post("/clients", response_model=ClientRead, status_code=201)
 def create_client(
     payload: ClientCreate, session: Session = Depends(get_session)
 ) -> Client:
-    client = Client.from_orm(payload)
+    client = Client.model_validate(payload.model_dump())
     session.add(client)
     session.commit()
     session.refresh(client)
@@ -79,7 +80,7 @@ def update_client(
     if not client:
         raise HTTPException(status_code=404, detail="Client not found")
 
-    payload_data = payload.dict(exclude_unset=True)
+    payload_data = payload.model_dump(exclude_unset=True)
     for key, value in payload_data.items():
         setattr(client, key, value)
     session.add(client)
@@ -102,7 +103,7 @@ def delete_client(client_id: int, session: Session = Depends(get_session)) -> No
 def create_article(
     payload: ArticleCreate, session: Session = Depends(get_session)
 ) -> Article:
-    article = Article.from_orm(payload)
+    article = Article.model_validate(payload.model_dump())
     session.add(article)
     session.commit()
     session.refresh(article)
@@ -121,7 +122,7 @@ def update_article(
     article = session.get(Article, article_id)
     if not article:
         raise HTTPException(status_code=404, detail="Article not found")
-    payload_data = payload.dict(exclude_unset=True)
+    payload_data = payload.model_dump(exclude_unset=True)
     for key, value in payload_data.items():
         setattr(article, key, value)
     session.add(article)
@@ -135,7 +136,7 @@ def update_article(
 def create_employee(
     payload: EmployeeCreate, session: Session = Depends(get_session)
 ) -> Employee:
-    employee = Employee.from_orm(payload)
+    employee = Employee.model_validate(payload.model_dump())
     session.add(employee)
     session.commit()
     session.refresh(employee)
@@ -154,7 +155,7 @@ def create_sales_order(
 ) -> SalesOrder:
     if not session.get(Client, payload.client_id):
         raise HTTPException(status_code=400, detail="Client not found")
-    sales_order = SalesOrder.from_orm(payload)
+    sales_order = SalesOrder.model_validate(payload.model_dump())
     session.add(sales_order)
     session.commit()
     session.refresh(sales_order)
@@ -182,7 +183,7 @@ def update_sales_order(
     if not sales_order:
         raise HTTPException(status_code=404, detail="Sales order not found")
 
-    payload_data = payload.dict(exclude_unset=True)
+    payload_data = payload.model_dump(exclude_unset=True)
     for key, value in payload_data.items():
         setattr(sales_order, key, value)
 
@@ -204,7 +205,7 @@ def create_work_order(
     ):
         raise HTTPException(status_code=400, detail="Employee not found")
 
-    work_order = WorkOrder.from_orm(payload)
+    work_order = WorkOrder.model_validate(payload.model_dump())
     session.add(work_order)
     session.commit()
     session.refresh(work_order)
@@ -242,7 +243,7 @@ def update_work_order(
     if not work_order:
         raise HTTPException(status_code=404, detail="Work order not found")
 
-    payload_data = payload.dict(exclude_unset=True)
+    payload_data = payload.model_dump(exclude_unset=True)
     if "assigned_employee_id" in payload_data and payload_data["assigned_employee_id"]:
         if not session.get(Employee, payload_data["assigned_employee_id"]):
             raise HTTPException(status_code=400, detail="Employee not found")
@@ -260,8 +261,8 @@ def update_work_order(
 
 
 @app.get("/dashboard")
-def dashboard(session: Session = Depends(get_session)) -> dict:
-    response = {
+def dashboard(session: Session = Depends(get_session)) -> Dict[str, object]:
+    response: Dict[str, object] = {
         "sales_order_totals": {status.value: 0 for status in SalesOrderStatus},
         "work_order_totals": {status.value: 0 for status in WorkOrderStatus},
     }
@@ -280,5 +281,8 @@ def dashboard(session: Session = Depends(get_session)) -> dict:
         select(WorkOrder).where(WorkOrder.status != WorkOrderStatus.ZAVRSEN)
     ).all()
 
-    response["open_work_orders"] = [WorkOrderRead.from_orm(order) for order in open_work_orders]
+    response["open_work_orders"] = [
+        WorkOrderRead.model_validate(order, from_attributes=True)
+        for order in open_work_orders
+    ]
     return response

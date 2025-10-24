@@ -1,6 +1,7 @@
 from datetime import date
 
 from fastapi.testclient import TestClient
+from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine
 
 from app.database import get_session
@@ -8,7 +9,11 @@ from app.main import app
 from app.models import WorkOrderStatus
 
 
-test_engine = create_engine("sqlite://", connect_args={"check_same_thread": False})
+test_engine = create_engine(
+    "sqlite://",
+    connect_args={"check_same_thread": False},
+    poolclass=StaticPool,
+)
 SQLModel.metadata.create_all(test_engine)
 
 
